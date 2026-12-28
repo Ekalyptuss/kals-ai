@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KALS AI</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header>
+    <strong><span>✦</span> KALS AI</strong>
+    <select id="model" aria-label="Model AI"><option value="">Menghubungkan…</option></select>
+    <button id="history">Riwayat</button><button id="new">＋ Chat baru</button>
+  </header>
+  <dialog aria-label="Riwayat chat">
+    <button id="close">Tutup</button><h2>Riwayat chat</h2>
+    <small>Hanya di tab ini. Menutup tab menghapus riwayat sesi.</small>
+    <div id="threads"></div>
+  </dialog>
+  <main>
+    <small id="notice" role="status"></small>
+    <h1>Ada yang bisa <em>saya bantu?</em></h1>
+    <p id="hint"></p>
+    <section aria-live="polite"></section>
+    <form autocomplete="off">
+      <textarea required autofocus aria-label="Pertanyaan" rows="2"></textarea>
+      <div>
+        <select id="mode" aria-label="Mode"><option value="chat">Chat AI</option><option value="github">Cari GitHub</option><option value="local">Kalkulator & teks</option></select>
+        <button type="button" id="stop" hidden>Berhenti</button><button type="submit" disabled>Kirim ↑</button>
+      </div>
+    </form>
+    <small id="privacy"></small>
+    <nav aria-label="Contoh"></nav>
+  </main>
+</body>
+</html>

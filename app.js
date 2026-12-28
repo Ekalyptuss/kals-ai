@@ -4,11 +4,24 @@ const model = $('#model'), stop = $('#stop')
 let messages = [], controller, notice = '', threads = [], current = null
 const browserAI = location.hostname.endsWith('.github.io') || document.documentElement.hasAttribute('data-browser-ai')
 const storageKey = browserAI ? 'kals.browser.v1' : 'kals.chat.v1'
-if (browserAI) mode.hidden = true
+const prefix = 'kals.browser.v2.'
+let storageWarning = ''
+if (browserAI) $('#history-info').textContent = 'Tersimpan di profil browser ini sampai dihapus. Tidak tersinkron ke perangkat lain.'
 try {
   const saved = JSON.parse(sessionStorage.getItem(storageKey))
   if (Array.isArray(saved)) threads = saved
-} catch { /* Riwayat tetap tersedia di memori jika penyimpanan tab tidak tersedia. */ }
+  if (browserAI) {
+    const records = Object.keys(localStorage).filter(key => key.startsWith(prefix))
+      .map(key => JSON.parse(localStorage.getItem(key))).filter(item => item?.turns?.length)
+    for (const item of threads) {
+      item.id = crypto.randomUUID()
+      item.updated = Date.now()
+      localStorage.setItem(prefix + item.id, JSON.stringify(item))
+    }
+    threads = threads.concat(records).sort((a,b) => b.updated - a.updated)
+    sessionStorage.removeItem(storageKey)
+  }
+} catch { storageWarning = 'Penyimpanan browser tidak tersedia. Unduh riwayat sebelum menutup tab.' }
 const element = (tag, text) => {
   const node = document.createElement(tag)
   node.textContent = text
@@ -19,13 +32,13 @@ function update() {
   const chat = mode.value === 'chat'
   model.hidden = !chat
   $('#history').disabled = Boolean(controller)
-  $('#notice').textContent = chat ? notice : ''
+  $('#notice').textContent = storageWarning || (chat ? notice : '')
   submit.disabled = Boolean(controller) || (chat && !model.value)
   mode.disabled = model.disabled = $('#new').disabled = Boolean(controller)
   stop.hidden = !controller
   submit.hidden = Boolean(controller)
   if (chat) $('#privacy').textContent = !model.value ? '' : model.value.startsWith('copilot/') ? 'GitHub Copilot · Menggunakan kuota akun Anda' : 'Ollama · Diproses di server KALS AI'
-  if (browserAI) $('#privacy').textContent = 'AI di perangkat Anda · Unduhan awal model saat mengirim pesan. Gunakan Wi-Fi.'
+  if (browserAI) $('#privacy').textContent = (chat ? 'Model diunduh saat pertama dipakai. Gunakan Wi-Fi.' : mode.value === 'github' ? 'Pencarian dikirim ke GitHub.' : 'Diproses di perangkat Anda.') + ' Riwayat disimpan di browser ini.'
 }
 
 async function loadModels(retry = true) {
@@ -93,18 +106,40 @@ stop.onclick = () => controller?.abort()
 reset()
 loadModels()
 
-function persist() {
-  try { sessionStorage.setItem(storageKey, JSON.stringify(threads)) }
-  catch { $('#notice').textContent = 'Riwayat baru hanya tersedia sampai halaman dimuat ulang.' }
+function persist(item, remove = false) {
+  try {
+    if (!browserAI) sessionStorage.setItem(storageKey, JSON.stringify(threads))
+    else if (remove) localStorage.removeItem(prefix + item.id)
+    else localStorage.setItem(prefix + item.id, JSON.stringify(item))
+  } catch {
+    storageWarning = 'Perubahan riwayat tidak tersimpan. Unduh riwayat sebelum menutup tab.'
+    update()
+  }
 }
 
 function saveChat() {
-  current ??= { turns: [] }
+  current ??= { turns: [], id: browserAI ? crypto.randomUUID() : undefined }
+  current.updated = Date.now()
   current.turns = messages
   threads = [current, ...threads.filter(item => item !== current)]
-  persist()
+  persist(current)
 }
 
+$('#export').onclick = () => {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(threads, null, 2)], { type: 'application/json' }))
+  link.download = 'kals-riwayat.json'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+$('#clear').onclick = () => {
+  if (!confirm('Hapus semua riwayat KALS AI di browser ini?')) return
+  const old = threads
+  threads = []
+  for (const item of old) persist(item, true)
+  reset()
+  $('dialog').close()
+}
 $('#close').onclick = () => $('dialog').close()
 $('#history').onclick = () => {
   const list = $('#threads')
@@ -114,7 +149,7 @@ $('#history').onclick = () => {
     const row = element('div', '')
     const open = element('button', item.turns[0].content.slice(0, 70))
     open.onclick = () => {
-      mode.value = 'chat'
+      mode.value = item.turns.at(-1).mode || 'chat'
       reset()
       current = item
       messages = item.turns
@@ -126,7 +161,7 @@ $('#history').onclick = () => {
     remove.onclick = () => {
       threads = threads.filter(t => t !== item)
       if (current === item) reset()
-      persist()
+      persist(item, true)
       row.remove()
     }
     row.append(open, remove)
@@ -167,10 +202,18 @@ function format(body, text) {
 function renderChat() {
   output.replaceChildren()
   $('main').classList.toggle('talking', Boolean(messages.length))
-  messages.forEach(({ role, content, label }, i) => {
+  messages.forEach(({ role, content, label, links }, i) => {
     const body = bubble(role === 'user' ? 'Anda' : label, content, role)
     if (role === 'assistant') {
       format(body, content)
+      for (const name of links || []) {
+        if (!/^[\w.-]+\/[\w.-]+$/.test(name)) continue
+        const a = element('a', name)
+        a.href = 'https://github.com/' + name
+        a.target = '_blank'
+        a.rel = 'noopener noreferrer'
+        body.append('\n', a)
+      }
       body.after(copyButton(content))
     }
     if (i < messages.length - 2) return
@@ -209,12 +252,26 @@ async function chat(q, signal) {
   if (removed) $('#notice').textContent = 'Hanya pesan terbaru yang muat dalam konteks model.'
   $('main').classList.add('talking')
   bubble('Anda', q, 'user')
-  const label = model.selectedOptions[0].text
+  let label = mode.value === 'chat' ? model.selectedOptions[0].text : mode.selectedOptions[0].text
   const body = bubble(label, 'Sedang berpikir…', 'assistant')
   field.value = ''
   let answer = '', buffer = '', done = false
   window.scrollTo(0, document.body.scrollHeight)
   try {
+    const save = (links = []) => {
+      messages = [...messages, { role: 'user', content: q }, { role: 'assistant', content: answer, label, mode: mode.value, links }]
+      saveChat()
+      renderChat()
+    }
+    if (browserAI) {
+      const result = await (await import('./browser.js')).tool(mode.value, q, signal)
+      signal.throwIfAborted()
+      if (result) {
+        label = result.label
+        answer = result.answer
+        return save(result.links)
+      }
+    }
     const response = browserAI ? (await import('./browser.js')).generate(model.value, turns, signal, status => { body.textContent = status }) : await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
       body: payload(),
@@ -237,9 +294,7 @@ async function chat(q, signal) {
       }
     }
     if (!done || !answer.trim()) throw new Error('Jawaban tidak lengkap.')
-    messages = [...messages, { role: 'user', content: q }, { role: 'assistant', content: answer, label }]
-    saveChat()
-    renderChat()
+    save()
   } catch (error) {
     body.textContent = (answer ? answer + '\n\n' : '') + (signal.aborted ? 'Jawaban dihentikan.' : error.message)
     if (!field.value) field.value = q
@@ -257,7 +312,7 @@ $('form').onsubmit = async event => {
   controller = new AbortController()
   update()
   try {
-    if (mode.value === 'chat') return await chat(field.value.trim(), controller.signal)
+    if (browserAI || mode.value === 'chat') return await chat(field.value.trim(), controller.signal)
     output.textContent = 'Memproses…'
     const response = await fetch('/api/ask', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

@@ -22,7 +22,8 @@ self.onmessage = async ({ data: { id, messages } }) => {
     const length = () => generator.tokenizer.apply_chat_template(context, { add_generation_prompt: true, tokenize: true, return_tensor: false }).length
     while (context.length > 2 && length() > 1536) context.splice(1, 2)
     if (length() > 1536) {
-      self.postMessage({ text: 'Pesan terlalu panjang untuk model perangkat. Coba bagi menjadi beberapa bagian.' })
+      self.postMessage({ error: 'Pesan terlalu panjang untuk model perangkat. Coba bagi menjadi beberapa bagian.' })
+      return
     } else {
       await generator(context, { max_new_tokens: 384, do_sample: false, streamer })
     }

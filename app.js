@@ -59,7 +59,9 @@ async function loadModels(retry = true) {
       groups.get(item.provider).append(option)
     }
     const enabled = data.models.filter(item => !item.disabled)
-    const preferred = enabled.find(item => item.id === 'copilot/auto') ?? enabled.find(item => item.id.startsWith('copilot/')) ?? enabled[0]
+    const preferred = enabled.find(item => item.id === 'copilot/gpt-6.3-astra')
+      ?? enabled.find(item => item.id === 'copilot/auto')
+      ?? enabled.find(item => item.id.startsWith('copilot/')) ?? enabled[0]
     model.value = preferred?.id || ''
     notice = data.notice || ''
     if (!model.value) {
@@ -101,6 +103,12 @@ function reset() {
 }
 mode.onchange = reset
 model.onchange = update
+if (browserAI) {
+  field.addEventListener('input', () => {
+    if (mode.value !== 'chat' || controller || !field.value.trim()) return
+    import('./browser.js').then(module => module.prepare()).catch(() => {})
+  })
+}
 $('#new').onclick = () => { mode.value = 'chat'; reset(); field.focus() }
 stop.onclick = () => controller?.abort()
 reset()

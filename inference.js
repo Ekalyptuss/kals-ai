@@ -18,10 +18,24 @@ self.onmessage = async ({ data: { id, messages } }) => {
       skip_prompt: true, skip_special_tokens: true,
       callback_function: text => self.postMessage({ text }),
     })
-    const context = [{ role: 'system', content: 'You are KALS AI. Answer briefly in the language of the user.' }, ...messages]
-    const length = () => generator.tokenizer.apply_chat_template(context, { add_generation_prompt: true, tokenize: true, return_tensor: false }).length
-    while (context.length > 2 && length() > 1536) context.splice(1, 2)
-    if (length() > 1536) {
+    const system = { role: 'system', content: 'You are KALS AI. Answer briefly in the language of the user.' }
+    const contextFrom = pair => [system, ...messages.slice(pair * 2)]
+    const fits = context => generator.tokenizer.apply_chat_template(context, { add_generation_prompt: true, tokenize: true, return_tensor: false }).length <= 1536
+    // Cari pasangan paling awal yang masih muat tanpa memotong giliran percakapan.
+    let first = 0, end = (messages.length - 1) / 2
+    let context = contextFrom(first)
+    let ready = fits(context)
+    if (!ready && end > 0) {
+      first = 1
+      while (first < end) {
+        const middle = Math.floor((first + end) / 2)
+        if (fits(contextFrom(middle))) end = middle
+        else first = middle + 1
+      }
+      context = contextFrom(first)
+      ready = fits(context)
+    }
+    if (!ready) {
       self.postMessage({ error: 'Pesan terlalu panjang untuk model perangkat. Coba bagi menjadi beberapa bagian.' })
       return
     } else {

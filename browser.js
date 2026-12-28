@@ -6,6 +6,14 @@ export const models = [
 export const notice = 'Pilih Qwen untuk bahasa Indonesia atau SmolLM2 untuk perangkat ringan.'
 let worker, active
 
+// Siapkan modul saja. Bobot dan isi percakapan baru diproses saat Kirim.
+export function prepare() {
+  if (worker) return
+  void import('./tools.js').catch(() => {})
+  worker = new Worker(new URL('./inference.js', import.meta.url), { type: 'module' })
+  worker.onerror = () => { worker?.terminate(); worker = active = null }
+}
+
 export async function tool(mode, question, signal) {
   if (mode === 'github') {
     const params = new URLSearchParams({ q: question + ' is:public', per_page: '8' })
@@ -32,18 +40,19 @@ export async function tool(mode, question, signal) {
 
 export function generate(id, messages, signal, status) {
   signal.throwIfAborted()
-  if (active !== id) {
+  if (active && active !== id) {
     worker?.terminate()
-    worker = new Worker(new URL('./inference.js', import.meta.url), { type: 'module' })
-    active = id
+    worker = null
   }
+  prepare()
+  active = id
   status('Menyiapkan model di perangkat Anda…')
   const stream = new ReadableStream({
     start(controller) {
       const fail = event => {
         signal.removeEventListener('abort', fail)
         worker.terminate()
-        active = null
+        worker = active = null
         controller.error(new Error(event?.data?.error || 'Model gagal dimuat atau dijalankan. Periksa koneksi dan ruang memori, atau coba model ringan.'))
       }
       signal.addEventListener('abort', fail, { once: true })
